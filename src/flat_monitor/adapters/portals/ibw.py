@@ -32,6 +32,9 @@ DEFAULT_HEADERS: dict[str, str] = {
 }
 
 _AREA_UNIT_RE = re.compile(r"m[²2]|qm\b", re.IGNORECASE)
+_ADDRESS_RE = re.compile(
+    r"Adresse:\s*(.+?)(?=\s+(?:Zimmeranzahl|Wohnfläche|Kaltmiete|WBS)\s*:|$)"
+)
 _MAX_CARD_CHARS = 1400
 
 
@@ -51,6 +54,20 @@ def _find_card_container(anchor: Tag) -> Tag | None:
         parent = current.parent
         current = parent if isinstance(parent, Tag) else None
     return None
+
+
+def _extract_title(card: Tag, text: str) -> str:
+    heading = card.find(["h2", "h3", "h4"])
+    if isinstance(heading, Tag):
+        heading_text = _normalize_whitespace(heading.get_text(" ", strip=True))
+        if heading_text:
+            return heading_text
+
+    address_match = _ADDRESS_RE.search(text)
+    if address_match:
+        return address_match.group(1).strip()
+
+    return text[:85] or "Untitled listing"
 
 
 def parse_ibw_html(page_html: str, *, base_url: str = IBW_URL) -> list[Listing]:
@@ -79,21 +96,14 @@ def parse_ibw_html(page_html: str, *, base_url: str = IBW_URL) -> list[Listing]:
 
         text = _normalize_whitespace(card.get_text(" ", strip=True))
         seen_urls.add(href)
-
         metrics = extract_metrics(text)
-        heading = card.find(["h2", "h3", "h4"])
-        title = (
-            _normalize_whitespace(heading.get_text(" ", strip=True))
-            if isinstance(heading, Tag)
-            else text[:85]
-        )
 
         try:
             listings.append(
                 Listing(
                     source="IBW",
                     url=href,
-                    title=title or "Untitled listing",
+                    title=_extract_title(card, text),
                     rooms=metrics.rooms,
                     sqm=metrics.sqm,
                     kalt_eur=metrics.kalt_eur,

@@ -41,3 +41,40 @@ def test_parse_ibw_html_extracts_valid_cards_and_deduplicates() -> None:
 
 def test_parse_ibw_html_returns_empty_list_for_empty_page() -> None:
     assert parse_ibw_html("<html><body><p>Keine Angebote</p></body></html>") == []
+
+
+def test_parse_ibw_html_extracts_live_key_value_cards() -> None:
+    html = """
+    <div class="card">
+      <a href="https://www.gewobag.de/mietangebote/1">Alle Details</a>
+      <div>
+        Adresse: Daumstraße 54B, 13599, Spandau
+        Zimmeranzahl: 3,0
+        Wohnfläche: 70,13 m²
+        Kaltmiete: 806,50 €
+        Gesamtmiete: 1.157,15 €
+        WBS: erforderlich
+      </div>
+    </div>
+    <div class="card">
+      <a href="https://www.degewo.de/de/properties/2.html">Alle Details</a>
+      <div>
+        Adresse: Elsbeerenweg 19, 14089, Spandau
+        Zimmeranzahl: 3,0
+        Wohnfläche: 71,30 m²
+        Kaltmiete: 521,55 €
+        WBS: nicht erforderlich
+      </div>
+    </div>
+    """
+
+    listings = parse_ibw_html(html)
+
+    assert len(listings) == 2
+    assert listings[0].title == "Daumstraße 54B, 13599, Spandau"
+    assert listings[0].rooms == 3.0
+    assert listings[0].has_wbs is True
+
+    assert listings[1].title == "Elsbeerenweg 19, 14089, Spandau"
+    assert listings[1].rooms == 3.0
+    assert listings[1].has_wbs is False

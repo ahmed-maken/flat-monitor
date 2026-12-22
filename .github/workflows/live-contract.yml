@@ -1,0 +1,29 @@
+name: Live Contract Check
+
+on:
+  schedule:
+    - cron: "30 6 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-ibw-contract:
+    name: Verify Live IBW Schema
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install dependencies from lockfile
+        run: uv sync --locked --dev
+
+      - name: Run live contract tests
+        run: uv run pytest -m live -v -s
