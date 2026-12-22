@@ -12,7 +12,7 @@ format:
 	uv run ruff format .
 
 typecheck:
-	uv run mypy src
+	uv run mypy src tests
 
 test:
 	uv run pytest
