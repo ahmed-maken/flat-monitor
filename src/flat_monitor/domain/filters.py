@@ -2,6 +2,9 @@ import re
 
 from flat_monitor.domain.models import FilterCriteria, FilterDecision, Listing
 
+_BESONDERER_WOHN_RE = re.compile(
+    r"\bbesonder(?:er|em|en|e)?\s+wohnbedarf\b|\bbes\.\s*wohnbedarf\b"
+)
 _WBS_100_RE = re.compile(r"\bwbs\s*100\b")
 _HIGHER_WBS_TIERS = (140, 160, 180, 220)
 _BRANDENBURG_WBS_RE = re.compile(
@@ -21,7 +24,7 @@ def _allows_tier(text_lower: str, user_tier: int) -> bool:
 def _check_disqualifiers(listing: Listing, criteria: FilterCriteria) -> str | None:
     text_lower = listing.raw_text.lower()
 
-    if criteria.skip_besonderer_wohnbedarf and "besonderer wohnbedarf" in text_lower:
+    if criteria.skip_besonderer_wohnbedarf and _BESONDERER_WOHN_RE.search(text_lower):
         return "besonderer Wohnbedarf"
 
     if criteria.wbs_tier > 100:

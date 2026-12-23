@@ -6,9 +6,10 @@ import structlog
 
 from flat_monitor.adapters.notifiers.base import Notifier, NotifierError
 from flat_monitor.adapters.portals.base import PortalAdapter, PortalFetchError
+from flat_monitor.adapters.portals.enricher import ListingEnricher
 from flat_monitor.adapters.storage.base import StateStore
 from flat_monitor.domain.filters import evaluate_listing
-from flat_monitor.domain.models import FilterCriteria, Listing
+from flat_monitor.domain.models import FilterCriteria, FilterDecision, Listing
 from flat_monitor.observability import (
     PortalRunMetrics,
     compute_null_rates,
@@ -28,11 +29,35 @@ class MonitorPipeline:
         store: StateStore,
         criteria: FilterCriteria,
         notifiers: Sequence[Notifier],
+        enricher: ListingEnricher | None = None,
     ) -> None:
         self._portals = portals
         self._store = store
         self._criteria = criteria
         self._notifiers = notifiers
+        self._enricher = enricher
+
+    def _evaluate_candidate(
+        self,
+        item: Listing,
+        *,
+        run_id: str,
+        allow_enrich: bool,
+    ) -> tuple[Listing, FilterDecision]:
+        decision = evaluate_listing(item, self._criteria)
+        if not decision.is_match or not allow_enrich or self._enricher is None:
+            return item, decision
+
+        enriched = self._enricher.enrich(item)
+        final_decision = evaluate_listing(enriched, self._criteria)
+        if not final_decision.is_match:
+            logger.info(
+                "detail_enrichment_filtered",
+                run_id=run_id,
+                url=item.url,
+                reason=final_decision.reason,
+            )
+        return enriched, final_decision
 
     def _notify_all(self, listing: Listing, run_id: str) -> bool:
         delivered = False
@@ -98,7 +123,9 @@ class MonitorPipeline:
         if debug:
             print(f"\n[{portal.name}] Parsed {len(listings)} cards ({latency_ms} ms)")
             for item in listings:
-                decision = evaluate_listing(item, self._criteria)
+                item, decision = self._evaluate_candidate(
+                    item, run_id=run_id, allow_enrich=True
+                )
                 if decision.is_match:
                     match_count += 1
                 tag = "MATCH" if decision.is_match else f"SKIP ({decision.reason})"
@@ -112,7 +139,9 @@ class MonitorPipeline:
                 if self._store.has_seen(item.url):
                     continue
                 new_count += 1
-                decision = evaluate_listing(item, self._criteria)
+                item, decision = self._evaluate_candidate(
+                    item, run_id=run_id, allow_enrich=not init_only
+                )
                 if decision.is_match:
                     match_count += 1
 

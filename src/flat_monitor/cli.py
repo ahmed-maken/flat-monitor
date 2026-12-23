@@ -10,6 +10,7 @@ from flat_monitor.adapters.notifiers.base import Notifier
 from flat_monitor.adapters.notifiers.desktop import DesktopNotifier
 from flat_monitor.adapters.notifiers.email_smtp import EmailNotifier
 from flat_monitor.adapters.notifiers.slack import SlackNotifier
+from flat_monitor.adapters.portals.enricher import HttpDetailEnricher
 from flat_monitor.adapters.portals.ibw import IbwAdapter
 from flat_monitor.adapters.storage.sqlite_store import SqliteStateStore
 from flat_monitor.config import Settings
@@ -84,6 +85,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             store=store,
             criteria=settings.to_filter_criteria(),
             notifiers=_build_notifiers(client, settings),
+            enricher=HttpDetailEnricher(client),
         )
 
         if args.debug or args.init or args.once:

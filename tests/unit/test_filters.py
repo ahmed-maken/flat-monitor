@@ -184,3 +184,21 @@ def test_non_wbs_listing_allowed_when_wbs_not_required() -> None:
     listing = make_listing(has_wbs=False, raw_text="2 Zi. 55 m² 500 € 10319 Berlin")
     expected = FilterDecision(is_match=True, reason="MATCH")
     assert evaluate_listing(listing, criteria) == expected
+
+
+@pytest.mark.parametrize(
+    "raw_text",
+    [
+        (
+            "3 Zimmer / 74,67 m² – WBS 100/140 mit besonderem Wohnbedarf "
+            "_Ehrenfelder Str. 12, EG LI"
+        ),
+        "WBS 140 für besonderen Wohnbedarf erforderlich",
+        "2 Zi. WBS 140 mit bes. Wohnbedarf, 10319 Berlin",
+    ],
+)
+def test_rejects_inflected_besonderer_wohnbedarf(raw_text: str) -> None:
+    listing = make_listing(raw_text=raw_text)
+    assert evaluate_listing(listing, default_criteria()) == FilterDecision(
+        is_match=False, reason="besonderer Wohnbedarf"
+    )
