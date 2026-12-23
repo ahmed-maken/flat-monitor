@@ -1,0 +1,60 @@
+name: Scheduled Flat Monitor
+
+on:
+  schedule:
+    # Every 5 minutes, Mon-Fri, 05:00-17:55 UTC (covers 07:00-18:55 CET & CEST)
+    - cron: "*/5 5-17 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      init_only:
+        description: "Seed SQLite state without sending alerts"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flat-monitor-poll
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    name: Poll Portals
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install runtime dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Restore SQLite state cache
+        uses: actions/cache@v5
+        with:
+          path: data
+          key: flat-monitor-db-${{ github.run_id }}
+          restore-keys: |
+            flat-monitor-db-
+
+      - name: Run monitor poll
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          MIN_ROOMS: ${{ vars.MIN_ROOMS || '2.0' }}
+          MAX_ROOMS: ${{ vars.MAX_ROOMS || '3.0' }}
+          MAX_KALT_EUR: ${{ vars.MAX_KALT_EUR || '700.0' }}
+          EXCLUDED_PLZ: ${{ vars.EXCLUDED_PLZ || '' }}
+          COMMUTE_DESTINATION: Berlin Alexanderplatz
+        run: |
+          if [ "${{ inputs.init_only }}" = "true" ] || [ ! -f data/flat_monitor.db ]; then
+            echo "No existing DB (or init requested) — seeding state without alerts."
+            uv run flat-monitor --init
+          else
+            uv run flat-monitor --once
+          fi
