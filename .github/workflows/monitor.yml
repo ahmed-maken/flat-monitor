@@ -46,6 +46,12 @@ jobs:
       - name: Run monitor poll
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SMTP_HOST: smtp.gmail.com
+          SMTP_PORT: "587"
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_FROM: ${{ secrets.SMTP_USERNAME }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
           MIN_ROOMS: ${{ vars.MIN_ROOMS || '2.0' }}
           MAX_ROOMS: ${{ vars.MAX_ROOMS || '3.0' }}
           MAX_KALT_EUR: ${{ vars.MAX_KALT_EUR || '700.0' }}
