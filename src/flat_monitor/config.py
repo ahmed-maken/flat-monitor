@@ -27,15 +27,21 @@ class Settings(BaseSettings):
     skip_besonderer_wohnbedarf: bool = True
     berlin_only: bool = True
     excluded_plz: str = ""
-    commute_destination: str = "City Center"
+    commute_destination: str = "Berlin Alexanderplatz"
 
     db_path: Path = Path("data/flat_monitor.db")
     poll_min_sec: int = Field(default=90, ge=10)
     poll_max_sec: int = Field(default=140, ge=10)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
-    telegram_bot_token: SecretStr = SecretStr("")
-    telegram_chat_id: str = ""
+    slack_webhook_url: SecretStr = SecretStr("")
+
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    email_from: str = ""
+    email_to: str = ""
 
     @field_validator("excluded_plz")
     @classmethod
@@ -45,6 +51,14 @@ class Settings(BaseSettings):
             if not _PLZ_RE.fullmatch(plz):
                 raise ValueError(f"Invalid 5-digit PLZ in EXCLUDED_PLZ: {plz!r}")
         return ",".join(items)
+
+    @field_validator("slack_webhook_url")
+    @classmethod
+    def validate_slack_webhook(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value().strip()
+        if raw and not raw.startswith("https://"):
+            raise ValueError("SLACK_WEBHOOK_URL must start with https://")
+        return SecretStr(raw)
 
     @model_validator(mode="after")
     def validate_ranges(self) -> Self:
@@ -59,11 +73,21 @@ class Settings(BaseSettings):
         return self
 
     @property
-    def telegram_enabled(self) -> bool:
+    def slack_enabled(self) -> bool:
+        return bool(self.slack_webhook_url.get_secret_value().strip())
+
+    @property
+    def email_enabled(self) -> bool:
         return bool(
-            self.telegram_bot_token.get_secret_value().strip()
-            and self.telegram_chat_id.strip()
+            self.smtp_host.strip()
+            and self.smtp_username.strip()
+            and self.smtp_password.get_secret_value().strip()
+            and self.email_to.strip()
         )
+
+    @property
+    def resolved_email_from(self) -> str:
+        return self.email_from.strip() or self.smtp_username.strip()
 
     def to_filter_criteria(self) -> FilterCriteria:
         plz_set = frozenset(

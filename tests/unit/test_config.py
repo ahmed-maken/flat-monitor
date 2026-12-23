@@ -19,8 +19,13 @@ _APP_ENV_VARS = (
     "POLL_MIN_SEC",
     "POLL_MAX_SEC",
     "LOG_LEVEL",
-    "TELEGRAM_BOT_TOKEN",
-    "TELEGRAM_CHAT_ID",
+    "SLACK_WEBHOOK_URL",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USERNAME",
+    "SMTP_PASSWORD",
+    "EMAIL_FROM",
+    "EMAIL_TO",
 )
 
 
@@ -39,20 +44,23 @@ def test_settings_loads_safe_defaults(isolated_env: Path) -> None:
     assert settings.min_rooms == 2.0
     assert settings.max_rooms == 3.0
     assert settings.require_wbs is True
-    assert settings.telegram_enabled is False
+    assert settings.slack_enabled is False
+    assert settings.email_enabled is False
     assert settings.to_filter_criteria().excluded_plz == frozenset()
 
 
-def test_settings_reads_dotenv_and_masks_secret(isolated_env: Path) -> None:
+def test_settings_reads_slack_and_email_and_masks_secrets(isolated_env: Path) -> None:
     (isolated_env / ".env").write_text(
         "\n".join(
             [
-                "MIN_ROOMS=2.0",
-                "MAX_ROOMS=3.0",
                 "MAX_KALT_EUR=580.0",
                 "EXCLUDED_PLZ=12623, 13587",
-                "TELEGRAM_BOT_TOKEN=123456:SECRET_TOKEN_VALUE",
-                "TELEGRAM_CHAT_ID=987654321",
+                "SLACK_WEBHOOK_URL=https://hooks.slack.com/services/T00/B00/SECRET_HOOK",
+                "SMTP_HOST=smtp.gmail.com",
+                "SMTP_PORT=587",
+                "SMTP_USERNAME=alerts@example.com",
+                "SMTP_PASSWORD=SUPER_SECRET_APP_PW",
+                "EMAIL_TO=me@example.com",
             ]
         ),
         encoding="utf-8",
@@ -63,9 +71,11 @@ def test_settings_reads_dotenv_and_masks_secret(isolated_env: Path) -> None:
 
     assert criteria.max_kalt_eur == 580.0
     assert criteria.excluded_plz == frozenset({"12623", "13587"})
-    assert settings.telegram_enabled is True
-    assert "SECRET_TOKEN_VALUE" not in repr(settings)
-    assert settings.telegram_bot_token.get_secret_value() == "123456:SECRET_TOKEN_VALUE"
+    assert settings.slack_enabled is True
+    assert settings.email_enabled is True
+    assert settings.resolved_email_from == "alerts@example.com"
+    assert "SECRET_HOOK" not in repr(settings)
+    assert "SUPER_SECRET_APP_PW" not in repr(settings)
 
 
 @pytest.mark.parametrize(
@@ -75,6 +85,8 @@ def test_settings_reads_dotenv_and_masks_secret(isolated_env: Path) -> None:
         ["POLL_MIN_SEC=200", "POLL_MAX_SEC=100"],
         ["EXCLUDED_PLZ=1262"],
         ["LOG_LEVEL=VERBOSE"],
+        ["SLACK_WEBHOOK_URL=http://insecure.example.com/hook"],
+        ["SMTP_PORT=99999"],
     ],
 )
 def test_settings_fails_fast_on_invalid_config(
