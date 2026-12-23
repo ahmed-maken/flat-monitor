@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/ahmed-maken/flat-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmed-maken/flat-monitor/actions/workflows/ci.yml)
 [![Live Contract Check](https://github.com/ahmed-maken/flat-monitor/actions/workflows/live-contract.yml/badge.svg)](https://github.com/ahmed-maken/flat-monitor/actions/workflows/live-contract.yml)
+[![Scheduled Flat Monitor](https://github.com/ahmed-maken/flat-monitor/actions/workflows/monitor.yml/badge.svg)](https://github.com/ahmed-maken/flat-monitor/actions/workflows/monitor.yml)
 ![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)
 ![Managed with uv](https://img.shields.io/badge/uv-locked-purple)
 ![Typed with mypy](https://img.shields.io/badge/mypy-strict-informational)
@@ -9,17 +10,18 @@
 
 An automated, production-grade Berlin apartment listing monitor engineered with **Clean Architecture**, **Test-Driven Development (TDD)**, and **MLOps observability** practices.
 
-It polls public housing listings, validates extracted records through strict Pydantic data contracts, detects upstream DOM/schema drift, deduplicates and audits every listing in SQLite, and dispatches instant alerts via **Linux Desktop**, **Slack**, and **Email (SMTP)**.
+It polls public housing listings, validates extracted records through strict Pydantic data contracts, lazily enriches unseen candidate matches from landlord exposé pages, detects upstream DOM/schema drift, deduplicates and audits every listing in SQLite, and dispatches instant alerts via **Linux Desktop**, **Slack**, and **Email (SMTP)**.
 
 ---
 
 ## Key Engineering Highlights
 
-* **Ports & Adapters (Hexagonal) Architecture:** Pure business logic (`domain/`) has zero dependency on HTTP clients, HTML parsers, databases, or notification APIs. All external boundaries sit behind `typing.Protocol` interfaces (`PortalAdapter`, `StateStore`, `Notifier`).
+* **Ports & Adapters (Hexagonal) Architecture:** Pure business logic (`domain/`) has zero dependency on HTTP clients, HTML parsers, databases, or notification APIs. All external boundaries sit behind `typing.Protocol` interfaces (`PortalAdapter`, `ListingEnricher`, `StateStore`, `Notifier`).
 * **Strict Data Contracts & Fail-Fast Config:** Every scraped listing is validated into an immutable (`frozen=True`) Pydantic v2 model; environment settings are validated at startup via `pydantic-settings`, with credentials wrapped in `SecretStr`.
+* **Lazy Detail-Page Enrichment:** Overview cards on aggregator portals often omit landlord-specific restrictions (such as *mit besonderem Wohnbedarf* or WBS 100-only clauses). `HttpDetailEnricher` fetches and strips the full exposé page only for unseen listings that pass the initial card filter, re-evaluating rules before any alert is sent.
 * **Schema-Drift & Observability:** Every poll emits structured JSON telemetry via `structlog` (`run_id`, latency, counts, per-field null rates) and flags `schema_drift_detected` if a portal returns `0` cards or `>50%` missing core metrics.
-* **Fault Isolation & ACID Deduplication:** Failures in one portal or notification channel never block others. Listings and filter verdicts are persisted atomically in SQLite (WAL mode, `0600` file permissions) with `UNIQUE(url)` idempotency.
-* **Dual-Layer Test Suite & CI/CD:** Fast, 100% offline unit and integration tests (static HTML snapshots + `respx` HTTP mocking) gate every PR alongside `ruff`, `mypy --strict`, and `pip-audit`. A separate weekday GitHub Actions schedule runs `@pytest.mark.live` contract tests to catch live site markup changes early.
+* **Fault Isolation & ACID Deduplication:** Failures in one portal, detail fetch, or notification channel never block others. Listings and filter verdicts are persisted atomically in SQLite (WAL mode, `0600` file permissions) with `UNIQUE(url)` idempotency.
+* **Dual-Layer Deployment & CI/CD:** Fast, 100% offline unit and integration tests (static HTML snapshots + `respx` HTTP mocking) gate every PR alongside `ruff`, `mypy --strict`, and `pip-audit`. Separate GitHub Actions workflows run weekday live contract checks and 24/7 scheduled cloud polling alongside optional local `systemd` 2-minute polling.
 
 ---
 
@@ -36,10 +38,12 @@ It polls public housing listings, validates extracted records through strict Pyd
                        │   MonitorPipeline    │
                        │  1. Null-rate / Drift│───► structlog JSON telemetry (stderr)
                        │  2. Deduplicate      │◄──► SqliteStateStore (WAL + audit log)
-                       │  3. Evaluate Rules   │───► domain/filters.py (pure & deterministic)
-                       │  4. Dispatch Alerts  │
+                       │  3. Initial Filter   │───► domain/filters.py (pure & deterministic)
+                       │  4. Lazy Enrich &    │◄──► HttpDetailEnricher (exposé check on
+                       │     Re-Evaluate      │     unseen candidate matches only)
+                       │  5. Dispatch Alerts  │
                        └──────────┬───────────┘
-                                  │ Matching new listings only
+                                  │ Verified new matches only
                   ┌───────────────┼───────────────┐
                   ▼               ▼               ▼
            DesktopNotifier  SlackNotifier   EmailNotifier
@@ -52,11 +56,12 @@ It polls public housing listings, validates extracted records through strict Pyd
 flat-monitor/
 ├── .github/workflows/
 │   ├── ci.yml                     # PR & push gate: ruff, mypy, offline pytest, pip-audit
-│   └── live-contract.yml          # Weekday live HTML schema-drift check
+│   ├── live-contract.yml          # Weekday live HTML schema-drift check
+│   └── monitor.yml                # Scheduled cloud polling with SQLite cache + Slack/Email
 ├── src/flat_monitor/
 │   ├── config.py                  # Validated pydantic-settings + SecretStr config
 │   ├── observability.py           # structlog JSON setup + PortalRunMetrics / drift logic
-│   ├── pipeline.py                # Fault-isolated fetch -> filter -> notify -> persist
+│   ├── pipeline.py                # Fault-isolated fetch -> enrich -> filter -> notify -> persist
 │   ├── cli.py                     # Console entrypoint (--debug, --init, --once, loop)
 │   ├── domain/
 │   │   ├── models.py              # Frozen Pydantic models: Listing, FilterCriteria, FilterDecision
@@ -65,7 +70,8 @@ flat-monitor/
 │   └── adapters/
 │       ├── portals/
 │       │   ├── base.py            # PortalAdapter Protocol & PortalFetchError
-│       │   └── ibw.py             # inberlinwohnen.de HTML parser & HTTP adapter
+│       │   ├── ibw.py             # inberlinwohnen.de HTML parser & HTTP adapter
+│       │   └── enricher.py        # Lazy landlord exposé fetcher & HTML text extractor
 │       ├── storage/
 │       │   ├── base.py            # StateStore Protocol
 │       │   └── sqlite_store.py    # Transactional SQLite ledger (WAL, 0600 permissions)
@@ -77,7 +83,7 @@ flat-monitor/
 ├── tests/
 │   ├── fixtures/                  # Static HTML snapshots for offline parser tests
 │   ├── unit/                      # Domain parsing, contracts, filters, config, HTML parser
-│   ├── integration/               # Mocked HTTP (respx), SMTP, SQLite, and full pipeline tests
+│   ├── integration/               # Mocked HTTP (respx), enricher, SMTP, SQLite, pipeline tests
 │   └── contract/                  # @pytest.mark.live schema verification against live portals
 ├── .env.example                   # Documented configuration template
 ├── .pre-commit-config.yaml        # Local Git hooks synced to uv.lock tool versions
@@ -118,7 +124,7 @@ chmod 600 .env
 | `MAX_KALT_EUR` | `700.0` | Maximum cold rent (*Kaltmiete*) in EUR |
 | `REQUIRE_WBS` | `true` | Require WBS eligibility (ignores `"WBS: nicht erforderlich"` negations) |
 | `WBS_TIER` | `140` | Household WBS tier (skips WBS 100-only / WFB 2019 when `> 100`) |
-| `SKIP_BESONDERER_WOHNBEDARF` | `true` | Exclude listings requiring *besonderer Wohnbedarf* |
+| `SKIP_BESONDERER_WOHNBEDARF` | `true` | Exclude listings requiring *besonderer Wohnbedarf* (all German inflections) |
 | `BERLIN_ONLY` | `true` | Restrict to Berlin postcodes (`10*`, `12*`, `13*`, `14*`) |
 | `EXCLUDED_PLZ` | *(empty)* | Comma-separated 5-digit postcodes to ignore |
 | `COMMUTE_DESTINATION` | `Berlin Alexanderplatz` | Destination used for one-click transit links in alerts |
@@ -141,7 +147,7 @@ uv run flat-monitor --debug
 # Seed SQLite with currently live listings so run 1 does not trigger old alerts
 uv run flat-monitor --init
 
-# Run a single poll cycle and exit (recommended for systemd timers)
+# Run a single poll cycle and exit (recommended for systemd timers & CI cron)
 uv run flat-monitor --once
 
 # Run continuously in the foreground with randomized jitter
@@ -158,9 +164,13 @@ Each poll emits machine-readable JSON logs suitable for `journalctl` or log aggr
 
 ---
 
-## Production Deployment (`systemd --user`)
+## Production Deployment
 
-For reliable weekday polling (Mon–Fri, `07:00–18:30` every 2 minutes) without leaving a terminal open, install a rootless `systemd --user` service and timer:
+You can run `flat-monitor` locally for low-latency 2-minute polling, in GitHub Actions for always-on cloud coverage while your machine is off, or both together.
+
+### 1. Local Low-Latency Polling (`systemd --user`)
+
+Install a rootless `systemd --user` service and timer to poll every 2 minutes on weekdays (`07:00–18:30`) with randomized jitter:
 
 **`~/.config/systemd/user/flat-monitor.service`**
 ```ini
@@ -197,12 +207,19 @@ systemctl --user list-timers flat-monitor.timer
 journalctl --user -u flat-monitor.service -f
 ```
 
-Query collected listing history and filter verdicts directly from SQLite:
+### 2. 24/7 Cloud Polling (GitHub Actions)
 
-```bash
-sqlite3 -header -column data/flat_monitor.db \
-  "SELECT first_seen_at, rooms, sqm, kalt_eur, plz, is_match, decision_reason FROM listings ORDER BY first_seen_at DESC LIMIT 10;"
-```
+`.github/workflows/monitor.yml` runs `uv run flat-monitor --once` every 5 minutes on weekdays (`05:00–17:55 UTC`) using a rolling `actions/cache` key to persist `data/flat_monitor.db` between runs. On a cache miss or first run, it automatically seeds the database with `--init` so old listings never spam alerts.
+
+Configure credentials and search filters under **Settings → Secrets and variables → Actions**:
+
+* **Repository Secrets** *(masked in logs)*:
+  * `SLACK_WEBHOOK_URL` *(optional — enables Slack alerts)*
+  * `SMTP_USERNAME`, `SMTP_PASSWORD`, `EMAIL_TO` *(optional — enables SMTP email alerts)*
+* **Repository Variables** *(optional overrides; unset values use defaults)*:
+  * `MIN_ROOMS`, `MAX_ROOMS`, `MAX_KALT_EUR`, `REQUIRE_WBS`, `WBS_TIER`, `SKIP_BESONDERER_WOHNBEDARF`, `BERLIN_ONLY`, `EXCLUDED_PLZ`, `COMMUTE_DESTINATION`, `SMTP_HOST`, `SMTP_PORT`
+
+> **Privacy note for public repositories:** Workflow stdout logs are publicly readable on public repos. Keep `COMMUTE_DESTINATION` set to a generic city hub (such as `Berlin Alexanderplatz`) rather than a personal address. Note also that GitHub pauses scheduled workflows on public repos after 60 consecutive days without commits.
 
 ---
 

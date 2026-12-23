@@ -46,8 +46,8 @@ jobs:
       - name: Run monitor poll
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-          SMTP_HOST: smtp.gmail.com
-          SMTP_PORT: "587"
+          SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || '587' }}
           SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           EMAIL_FROM: ${{ secrets.SMTP_USERNAME }}
@@ -55,8 +55,12 @@ jobs:
           MIN_ROOMS: ${{ vars.MIN_ROOMS || '2.0' }}
           MAX_ROOMS: ${{ vars.MAX_ROOMS || '3.0' }}
           MAX_KALT_EUR: ${{ vars.MAX_KALT_EUR || '700.0' }}
+          REQUIRE_WBS: ${{ vars.REQUIRE_WBS || 'true' }}
+          WBS_TIER: ${{ vars.WBS_TIER || '140' }}
+          SKIP_BESONDERER_WOHNBEDARF: ${{ vars.SKIP_BESONDERER_WOHNBEDARF || 'true' }}
+          BERLIN_ONLY: ${{ vars.BERLIN_ONLY || 'true' }}
           EXCLUDED_PLZ: ${{ vars.EXCLUDED_PLZ || '' }}
-          COMMUTE_DESTINATION: Berlin Alexanderplatz
+          COMMUTE_DESTINATION: ${{ vars.COMMUTE_DESTINATION || 'Berlin Alexanderplatz' }}
         run: |
           if [ "${{ inputs.init_only }}" = "true" ] || [ ! -f data/flat_monitor.db ]; then
             echo "No existing DB (or init requested) — seeding state without alerts."
