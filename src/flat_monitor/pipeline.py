@@ -37,6 +37,14 @@ class MonitorPipeline:
         self._notifiers = notifiers
         self._enricher = enricher
 
+    def _should_enrich(self, item: Listing, decision: FilterDecision) -> bool:
+        if decision.is_match:
+            return True
+        if decision.reason != "no WBS tag" or "wbs" in item.raw_text.lower():
+            return False
+        hypothetical = item.model_copy(update={"has_wbs": True})
+        return evaluate_listing(hypothetical, self._criteria).is_match
+
     def _evaluate_candidate(
         self,
         item: Listing,
@@ -45,7 +53,9 @@ class MonitorPipeline:
         allow_enrich: bool,
     ) -> tuple[Listing, FilterDecision]:
         decision = evaluate_listing(item, self._criteria)
-        if not decision.is_match or not allow_enrich or self._enricher is None:
+        if not allow_enrich or self._enricher is None:
+            return item, decision
+        if not self._should_enrich(item, decision):
             return item, decision
 
         enriched = self._enricher.enrich(item)
@@ -56,6 +66,12 @@ class MonitorPipeline:
                 run_id=run_id,
                 url=item.url,
                 reason=final_decision.reason,
+            )
+        elif not decision.is_match:
+            logger.info(
+                "detail_enrichment_matched",
+                run_id=run_id,
+                url=item.url,
             )
         return enriched, final_decision
 

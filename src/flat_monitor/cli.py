@@ -1,7 +1,7 @@
 import argparse
 import random
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import httpx
 import structlog
@@ -10,14 +10,51 @@ from flat_monitor.adapters.notifiers.base import Notifier
 from flat_monitor.adapters.notifiers.desktop import DesktopNotifier
 from flat_monitor.adapters.notifiers.email_smtp import EmailNotifier
 from flat_monitor.adapters.notifiers.slack import SlackNotifier
+from flat_monitor.adapters.portals.base import PortalAdapter
 from flat_monitor.adapters.portals.enricher import HttpDetailEnricher
 from flat_monitor.adapters.portals.ibw import IbwAdapter
+from flat_monitor.adapters.portals.vonovia import VonoviaAdapter
 from flat_monitor.adapters.storage.sqlite_store import SqliteStateStore
 from flat_monitor.config import Settings
 from flat_monitor.observability import configure_logging
 from flat_monitor.pipeline import MonitorPipeline
 
 logger = structlog.get_logger(__name__)
+
+PortalFactory = Callable[[httpx.Client], PortalAdapter]
+
+PORTAL_REGISTRY: dict[str, PortalFactory] = {
+    "ibw": IbwAdapter,
+    "vonovia": VonoviaAdapter,
+}
+
+
+def parse_sources(raw: str) -> tuple[str, ...]:
+    """Parse and validate a comma-separated list of portal source names."""
+    requested = [part.strip().lower() for part in raw.split(",") if part.strip()]
+    if not requested:
+        available = ", ".join(PORTAL_REGISTRY)
+        raise argparse.ArgumentTypeError(
+            f"--sources must specify at least one source (available: {available})"
+        )
+
+    unknown = [name for name in requested if name not in PORTAL_REGISTRY]
+    if unknown:
+        available = ", ".join(PORTAL_REGISTRY)
+        bad = ", ".join(dict.fromkeys(unknown))
+        raise argparse.ArgumentTypeError(
+            f"Unknown source(s): {bad} (available: {available})"
+        )
+
+    return tuple(dict.fromkeys(requested))
+
+
+def build_portals(
+    client: httpx.Client,
+    sources: Sequence[str],
+) -> list[PortalAdapter]:
+    """Instantiate portal adapters for the requested source names."""
+    return [PORTAL_REGISTRY[name](client) for name in sources]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -40,6 +77,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--once",
         action="store_true",
         help="Run one poll cycle and exit (recommended for systemd timers).",
+    )
+    available_sources = ", ".join(PORTAL_REGISTRY)
+    parser.add_argument(
+        "--sources",
+        type=parse_sources,
+        default=tuple(PORTAL_REGISTRY),
+        help=(
+            "Comma-separated portal sources to monitor "
+            f"(available: {available_sources}; default: all)."
+        ),
     )
     return parser
 
@@ -81,7 +128,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         SqliteStateStore(settings.db_path) as store,
     ):
         pipeline = MonitorPipeline(
-            portals=[IbwAdapter(client)],
+            portals=build_portals(client, args.sources),
             store=store,
             criteria=settings.to_filter_criteria(),
             notifiers=_build_notifiers(client, settings),
