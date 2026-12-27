@@ -2,8 +2,10 @@ name: Scheduled Flat Monitor
 
 on:
   schedule:
-    # Every 5 minutes, Mon-Fri, 05:00-17:55 UTC (covers 07:00-18:55 CET & CEST)
-    - cron: "*/5 5-17 * * 1-5"
+    # Every 10 minutes, Mon-Sun, 04:00-15:50 UTC (05:00-16:50 CET / 06:00-17:50 CEST)
+    - cron: "*/10 4-15 * * *"
+    # Every 30 minutes, Mon-Sun, 16:00-22:30 UTC (17:00-23:30 CET / 18:00-00:30 CEST)
+    - cron: "*/30 16-22 * * *"
   workflow_dispatch:
     inputs:
       init_only:
