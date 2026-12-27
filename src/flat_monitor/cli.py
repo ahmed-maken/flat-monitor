@@ -12,6 +12,7 @@ from flat_monitor.adapters.notifiers.email_smtp import EmailNotifier
 from flat_monitor.adapters.notifiers.slack import SlackNotifier
 from flat_monitor.adapters.portals.base import PortalAdapter
 from flat_monitor.adapters.portals.enricher import HttpDetailEnricher
+from flat_monitor.adapters.portals.gcp import GcpAdapter
 from flat_monitor.adapters.portals.ibw import IbwAdapter
 from flat_monitor.adapters.portals.vonovia import VonoviaAdapter
 from flat_monitor.adapters.storage.sqlite_store import SqliteStateStore
@@ -26,6 +27,7 @@ PortalFactory = Callable[[httpx.Client], PortalAdapter]
 PORTAL_REGISTRY: dict[str, PortalFactory] = {
     "ibw": IbwAdapter,
     "vonovia": VonoviaAdapter,
+    "gcp": GcpAdapter,
 }
 
 
