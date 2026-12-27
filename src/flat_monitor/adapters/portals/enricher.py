@@ -6,6 +6,7 @@ from bs4 import BeautifulSoup, Tag
 
 from flat_monitor.adapters.portals.ibw import DEFAULT_HEADERS
 from flat_monitor.domain.models import Listing
+from flat_monitor.domain.parsing import detect_wbs
 
 logger = structlog.get_logger(__name__)
 
@@ -81,4 +82,9 @@ class HttpDetailEnricher:
             return listing
 
         combined = f"{listing.raw_text}\n{detail_text}".strip()
-        return listing.model_copy(update={"raw_text": combined})
+        return listing.model_copy(
+            update={
+                "raw_text": combined,
+                "has_wbs": listing.has_wbs or detect_wbs(detail_text),
+            }
+        )

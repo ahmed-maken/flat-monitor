@@ -1,0 +1,54 @@
+{
+  "paging": {
+    "info": {
+      "count": 4,
+      "limit": 30
+    }
+  },
+  "results": [
+    {
+      "wrk_id": "10001",
+      "titel": "Helle 2-Zimmer-Wohnung mit Balkon und WBS 140",
+      "strasse": "Musterstraße 12",
+      "plz": "12681",
+      "ort": "Berlin",
+      "preis": 540.5,
+      "groesse": 58.25,
+      "anzahl_zimmer": 2,
+      "slug": "/berlin-musterstrasse-12-10001"
+    },
+    {
+      "wrk_id": "10002",
+      "titel": "Gemütliche 2,5-Zimmer-Wohnung in ruhiger Lage",
+      "strasse": "Beispielallee 44",
+      "plz": "13599",
+      "ort": "Berlin",
+      "preis": 645.0,
+      "groesse": 64.8,
+      "anzahl_zimmer": 2.5,
+      "slug": "berlin-beispielallee-44-10002"
+    },
+    {
+      "wrk_id": "10003",
+      "titel": "Moderne 3-Zimmer-Neubauwohnung mit Terrasse",
+      "strasse": "Parkring 88",
+      "plz": "10405",
+      "ort": "Berlin",
+      "preis": 1480.0,
+      "groesse": 84.0,
+      "anzahl_zimmer": 3,
+      "slug": "berlin-parkring-88-10003"
+    },
+    {
+      "wrk_id": "10001",
+      "titel": "Helle 2-Zimmer-Wohnung mit Balkon und WBS 140",
+      "strasse": "Musterstraße 12",
+      "plz": "12681",
+      "ort": "Berlin",
+      "preis": 540.5,
+      "groesse": 58.25,
+      "anzahl_zimmer": 2,
+      "slug": "berlin-musterstrasse-12-10001"
+    }
+  ]
+}
